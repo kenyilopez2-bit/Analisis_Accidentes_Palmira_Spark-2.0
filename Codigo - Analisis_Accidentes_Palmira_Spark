@@ -1,0 +1,99 @@
+# ============================================================
+# 🔹 ANÁLISIS DE ACCIDENTES DE TRÁNSITO EN PALMIRA CON APACHE SPARK
+# ============================================================
+
+# Importar librerías necesarias
+from pyspark.sql import SparkSession
+from pyspark.sql import functions as F
+
+# ============================================================
+# 🟢 PASO 1. CREACIÓN DE LA SESIÓN DE SPARK
+# ============================================================
+# La sesión de Spark es el punto de entrada para trabajar con datos distribuidos.
+spark = SparkSession.builder \
+    .appName("Analisis_Accidentes_Palmira") \
+    .getOrCreate()
+
+print("✅ Sesión de Spark iniciada correctamente.")
+
+# ============================================================
+# 🟢 PASO 2. LECTURA DEL CONJUNTO DE DATOS
+# ============================================================
+# Se carga el dataset de accidentes. Si es Excel, se debe convertir previamente a CSV.
+# Asegúrate de tener el archivo "Dataset_Accidentes_de_transito_Palmira.csv" en tu carpeta de trabajo.
+df = spark.read.csv(
+    "Dataset_Accidentes_de_transito_Palmira.csv",
+    header=True,          # La primera fila contiene los nombres de las columnas
+    inferSchema=True,     # Detecta automáticamente los tipos de datos
+    sep=";",              # Separador de columnas
+    encoding="UTF-8"
+)
+
+print("📂 Datos cargados exitosamente.")
+df.printSchema()  # Muestra la estructura del DataFrame
+
+# ============================================================
+# 🟢 PASO 3. LIMPIEZA Y TRANSFORMACIÓN DE DATOS
+# ============================================================
+
+# Renombrar columnas para estandarizar nombres
+df = df.withColumnRenamed("FECHA_ACCIDENTE", "FECHA") \
+       .withColumnRenamed("LOCALIDAD_ACCIDENTE", "LOCALIDAD")
+
+# Convertir la columna de fecha al tipo Date
+df = df.withColumn("FECHA", F.to_date("FECHA", "dd/MM/yyyy"))
+
+# Crear nuevas columnas útiles
+df = df.withColumn("AÑO", F.year("FECHA")) \
+       .withColumn("MES", F.month("FECHA")) \
+       .withColumn("DIA_SEMANA", F.date_format("FECHA", "EEEE"))
+
+# Eliminar registros nulos en columnas críticas
+df_clean = df.dropna(subset=["FECHA", "LOCALIDAD"])
+
+print(f"🧹 Registros limpios: {df_clean.count()} filas válidas.")
+
+# ============================================================
+# 🟢 PASO 4. ANÁLISIS Y ESTADÍSTICAS DESCRIPTIVAS
+# ============================================================
+
+# Total de accidentes por localidad
+accidentes_localidad = df_clean.groupBy("LOCALIDAD") \
+    .agg(F.count("*").alias("TOTAL_ACCIDENTES")) \
+    .orderBy(F.desc("TOTAL_ACCIDENTES"))
+
+# Total de accidentes por día de la semana
+accidentes_semana = df_clean.groupBy("DIA_SEMANA") \
+    .agg(F.count("*").alias("ACCIDENTES_POR_DIA")) \
+    .orderBy("DIA_SEMANA")
+
+# Total de accidentes por mes
+accidentes_mes = df_clean.groupBy("MES") \
+    .agg(F.count("*").alias("ACCIDENTES_POR_MES")) \
+    .orderBy("MES")
+
+# ============================================================
+# 🟢 PASO 5. VISUALIZACIÓN Y EXPORTACIÓN DE RESULTADOS
+# ============================================================
+
+print("\n=== 🚗 Top 10 Localidades con más Accidentes ===")
+accidentes_localidad.show(10, truncate=False)
+
+print("\n=== 📅 Accidentes por Día de la Semana ===")
+accidentes_semana.show(truncate=False)
+
+print("\n=== 🗓️ Accidentes por Mes ===")
+accidentes_mes.show(truncate=False)
+
+# Guardar resultados en formato CSV (para análisis posterior)
+accidentes_localidad.write.mode("overwrite").csv("resultados/por_localidad", header=True)
+accidentes_semana.write.mode("overwrite").csv("resultados/por_semana", header=True)
+accidentes_mes.write.mode("overwrite").csv("resultados/por_mes", header=True)
+
+print("✅ Resultados exportados correctamente a la carpeta 'resultados/'")
+
+# ============================================================
+# 🟢 PASO 6. CIERRE DE SESIÓN
+# ============================================================
+spark.stop()
+print("🔚 Sesión de Spark finalizada correctamente.")
